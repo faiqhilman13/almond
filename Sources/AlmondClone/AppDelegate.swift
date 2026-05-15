@@ -15,7 +15,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         hotkeyMonitor = HotkeyMonitor(
             onBegin: { [weak self] in self?.startDictation() },
-            onEnd: { [weak self] in self?.stopDictation() }
+            onEnd: { [weak self] in self?.stopDictation() },
+            onUnavailable: { [weak self] message in
+                DispatchQueue.main.async {
+                    self?.setIdleIcon(systemName: "mic.slash", tint: .systemRed)
+                    self?.overlay.show("Keyboard permission needed")
+                    self?.refreshStatus(message)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                        self?.overlay.hide()
+                    }
+                }
+            }
         )
         hotkeyMonitor?.start()
         Diagnostics.log("Application launched")
@@ -32,6 +42,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(status)
         menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(title: "Request Permissions", action: #selector(requestPermissionsFromMenu), keyEquivalent: "p"))
+        menu.addItem(NSMenuItem(title: "Open Accessibility Settings", action: #selector(openAccessibilitySettings), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "Open Input Monitoring Settings", action: #selector(openInputMonitoringSettings), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "Quit", action: #selector(quit), keyEquivalent: "q"))
 
         item.menu = menu
@@ -42,6 +54,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func requestPermissionsFromMenu() {
         requestCorePermissions()
         hotkeyMonitor?.start()
+    }
+
+    @objc private func openAccessibilitySettings() {
+        openSettingsPane("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+    }
+
+    @objc private func openInputMonitoringSettings() {
+        openSettingsPane("x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")
+    }
+
+    private func openSettingsPane(_ urlString: String) {
+        guard let url = URL(string: urlString) else { return }
+        NSWorkspace.shared.open(url)
     }
 
     private func requestCorePermissions() {
@@ -65,6 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func startDictation() {
         DispatchQueue.main.async {
             self.refreshStatus("Recording...")
+            self.setIdleIcon(systemName: "mic.fill", tint: .systemRed)
             self.overlay.show("Recording...")
             self.dictation.startRecording { [weak self] error in
                 DispatchQueue.main.async {
@@ -73,6 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         self?.refreshStatus("Recording failed: \(error.localizedDescription)")
                         DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) {
                             self?.overlay.hide()
+                            self?.setIdleIcon(systemName: "mic.slash", tint: .systemRed)
                         }
                     }
                 }
@@ -83,6 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func stopDictation() {
         DispatchQueue.main.async {
             self.refreshStatus("Transcribing...")
+            self.setIdleIcon(systemName: "waveform", tint: .systemOrange)
             self.overlay.show("Transcribing...")
             self.dictation.stopAndTranscribe { [weak self] result in
                 DispatchQueue.main.async {
@@ -93,18 +121,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                             self?.refreshStatus("No speech detected")
                             DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) {
                                 self?.overlay.hide()
+                                self?.setIdleIcon(systemName: "mic", tint: nil)
                             }
                             return
                         }
 
                         TextInjector.paste(text)
                         self?.overlay.hide()
+                        self?.setIdleIcon(systemName: "mic", tint: nil)
                         self?.refreshStatus("Inserted \(text.count) chars")
                     case .failure(let error):
                         self?.overlay.show(error.localizedDescription)
                         self?.refreshStatus("Transcription failed: \(error.localizedDescription)")
                         DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
                             self?.overlay.hide()
+                            self?.setIdleIcon(systemName: "mic", tint: nil)
                         }
                     }
                 }
@@ -116,6 +147,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Diagnostics.log(text)
         statusMenuItem?.title = text
         statusItem?.button?.toolTip = text
+    }
+
+    private func setIdleIcon(systemName: String, tint: NSColor?) {
+        statusItem?.button?.image = NSImage(systemSymbolName: systemName, accessibilityDescription: "Almond Clone")
+        statusItem?.button?.contentTintColor = tint
     }
 
     @objc private func quit() {

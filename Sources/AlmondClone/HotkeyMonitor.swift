@@ -4,13 +4,19 @@ import Carbon.HIToolbox
 final class HotkeyMonitor {
     private let onBegin: () -> Void
     private let onEnd: () -> Void
+    private let onUnavailable: (String) -> Void
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var isPressed = false
 
-    init(onBegin: @escaping () -> Void, onEnd: @escaping () -> Void) {
+    init(
+        onBegin: @escaping () -> Void,
+        onEnd: @escaping () -> Void,
+        onUnavailable: @escaping (String) -> Void
+    ) {
         self.onBegin = onBegin
         self.onEnd = onEnd
+        self.onUnavailable = onUnavailable
     }
 
     func start() {
@@ -36,7 +42,9 @@ final class HotkeyMonitor {
             callback: callback,
             userInfo: refcon
         ) else {
+            let message = "Keyboard permission needed: enable Almond Clone in Accessibility and Input Monitoring"
             Diagnostics.log("Failed to create event tap; Accessibility/Input Monitoring permission likely missing")
+            onUnavailable(message)
             Permissions.requestAccessibility()
             return
         }
